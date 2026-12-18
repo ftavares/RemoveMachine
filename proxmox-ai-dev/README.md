@@ -44,13 +44,8 @@ Open your Proxmox web interface, select the **host node** in the left sidebar, t
 Download only the installer script directly from GitHub into `/root/`. **No clone is needed.** The following command runs it only after the download succeeds:
 
 ```sh
-curl --fail --location \
-  https://raw.githubusercontent.com/ftavares/RemoveMachine/master/proxmox-ai-dev/install-ai-dev-lxc.sh \
-  --output /root/install-ai-dev-lxc.sh &&
-bash /root/install-ai-dev-lxc.sh
+curl -fsSL https://raw.githubusercontent.com/ftavares/RemoveMachine/master/proxmox-ai-dev/install-ai-dev-lxc.sh -o /root/install-ai-dev-lxc.sh && bash /root/install-ai-dev-lxc.sh
 ```
-
-This URL becomes available when the installer is merged into `master`. To try a feature branch before merging, replace `master` in the URL with its branch name, such as `feature/proxmox-ai-dev`.
 
 If the script is already downloaded and you want to preview settings before running it, use:
 
