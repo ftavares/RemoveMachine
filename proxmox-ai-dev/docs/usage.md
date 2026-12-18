@@ -97,17 +97,23 @@ Lingering is already enabled for T3. App logs may contain application secrets; s
 
 Use `Ctrl-b d` to detach, `Ctrl-b |` for side-by-side panes, `Ctrl-b -` for stacked panes, and `Ctrl-b r` to reload configuration. Windows start at 1; mouse support and 100,000 lines of history are enabled. tmux survives an SSH disconnect, not a reboot.
 
-## Neovim
+## Neovim with LazyVim
+
+As the development user:
 
 ```sh
 nvim .
-# Optional language servers, as dev:
-pnpm add --global typescript typescript-language-server pyright
 ```
 
-Restart Neovim after adding language servers. Built-in LSP provides `gd`, `K`, and Space-r-n; Ctrl-x Ctrl-o invokes completion. Space-f opens the fzf file picker, Space-g-s opens Git status, Space-g-d opens Git diff. Relative numbers, search defaults and persistent undo are enabled without a plugin distribution.
+The installer uses LazyVim's official starter and bootstraps its initial plugins. In Neovim, run `:LazyHealth` and `:checkhealth` to inspect the actual environment. Use `:Lazy` to inspect/update plugins and `:LazyExtras` to enable optional language support; `:Mason` manages supported language tools. Press Space and wait for the keybinding menu instead of using the old minimal-config shortcuts. See [official LazyVim documentation](https://www.lazyvim.org/installation).
 
-Space-y in visual mode uses the available clipboard provider. Remote clipboard behavior depends on your terminal's OSC 52 support and tmux passthrough settings; copy may require client permission, and reading the local clipboard is often unsupported. No remote desktop clipboard service is installed.
+Customize `~/.config/nvim/lua/config/options.lua`, `keymaps.lua`, `autocmds.lua` and files under `lua/plugins/`. Keep `lazy-lock.json` with your configuration/backups so you can reproduce plugin revisions with `:Lazy restore`. Later installer resumes preserve these files and do not run the initial plugin sync again.
+
+On the first migration, each existing config/data/state/cache path is moved into its own unique `PATH.ai-dev-backup.XXXXXXXX/original` location. To restore your old setup, close Neovim, move the current paths aside and restore the corresponding `original` paths from the backups printed during installation. Avoid mixing the old configuration with a new distribution's plugin data. Backups are not deleted automatically.
+
+Neovim, compiler/build utilities, curl, Git, fd, ripgrep and the official tree-sitter CLI are installed in the LXC. Initial plugins have a 20-minute bootstrap timeout; individual Mason tools and parser downloads can finish independently and should be checked interactively. GitHub access is required for plugins and updates. An optional Nerd Font belongs in your Mac's terminal settings; a remote desktop is unnecessary. Lazygit is optional and is not installed automatically.
+
+Clipboard behavior depends on your terminal's OSC 52 support and tmux passthrough settings; copy may require client permission, and reading the local clipboard is often unsupported. No remote desktop clipboard service or AI/provider extra is installed by this editor setup.
 
 ## Disk monitoring and manual cleanup
 

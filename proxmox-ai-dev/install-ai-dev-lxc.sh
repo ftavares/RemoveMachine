@@ -10,7 +10,7 @@
 # no separate ISO installation or guest kernel in an LXC.
 set -Eeuo pipefail
 umask 077
-VERSION=1.0.2
+VERSION=1.1.0
 
 # =============================================================================
 # Installation sequence
@@ -321,9 +321,7 @@ as_user install -d -m 755 \
   "$home/projects" \
   "$home/bin" \
   "$home/.local/bin" \
-  "$home/.config/nvim" \
   "$home/.config/environment.d"
-as_user install -d -m 700 "$home/.local/state/nvim/undo"
 printf 'export PATH="%s"\n' "$user_path" | user_write "$home/.config/ai-dev-env.sh" 644
 # .zshenv covers non-interactive zsh; .profile/BASH_ENV cover bash launches.
 for file in .zshenv .profile .bashrc; do
@@ -472,10 +470,11 @@ RUNTIMES_STAGE
 }
 
 # =============================================================================
-# 07. Neovim
+# 07. Neovim with LazyVim
 # =============================================================================
-# Latest stable official release, verified archive, lightweight Lua configuration.
-# Uses built-in LSP and completion; language servers can be added per project.
+# Latest stable official Neovim and tree-sitter CLI, with verified archives.
+# Use the official LazyVim starter; back up the old setup on the first switch.
+# Preserve the installed LazyVim configuration and lockfile on later resumes.
 
 neovim_script() {
   cat <<'NEOVIM_STAGE'
@@ -497,48 +496,98 @@ tag=$(jq -er '.tag_name | select(test("^v[0-9.]+$"))' "$work/release.json")
 install -d -m 755 "/opt/ai-dev-nvim-$tag"
 tar -xzf "$work/$asset" -C "/opt/ai-dev-nvim-$tag" --strip-components=1
 ln -sfn "/opt/ai-dev-nvim-$tag/bin/nvim" /usr/local/bin/nvim
-nvim --headless -u NONE '+lua assert(vim.fn.has("nvim-0.11")==1)' +qa
-user_write "$home/.config/nvim/init.lua" 644 <<'NVIM'
-vim.opt.number = true
-vim.opt.relativenumber = true
-vim.opt.expandtab = true
-vim.opt.shiftwidth = 2
-vim.opt.tabstop = 2
-vim.opt.smartindent = true
-vim.opt.undofile = true
-vim.opt.ignorecase = true
-vim.opt.smartcase = true
-vim.opt.incsearch = true
-vim.opt.termguicolors = true
-vim.opt.signcolumn = 'yes'
-vim.opt.completeopt = { 'menu', 'menuone', 'noselect' }
-vim.g.mapleader = ' '
-vim.cmd('syntax enable')
--- Built-in LSP and omnifunc completion: install servers only when needed.
-vim.lsp.config('ts_ls', { cmd = { 'typescript-language-server', '--stdio' }, filetypes = { 'javascript', 'javascriptreact', 'typescript', 'typescriptreact' }, root_markers = { 'tsconfig.json', 'package.json', '.git' } })
-vim.lsp.config('pyright', { cmd = { 'pyright-langserver', '--stdio' }, filetypes = { 'python' }, root_markers = { 'pyproject.toml', '.git' } })
-if vim.fn.executable('typescript-language-server') == 1 then vim.lsp.enable('ts_ls') end
-if vim.fn.executable('pyright-langserver') == 1 then vim.lsp.enable('pyright') end
-vim.api.nvim_create_autocmd('LspAttach', { callback = function(ev)
-  vim.bo[ev.buf].omnifunc = 'v:lua.vim.lsp.omnifunc'
-  vim.keymap.set('n', 'gd', vim.lsp.buf.definition, { buffer = ev.buf })
-  vim.keymap.set('n', 'K', vim.lsp.buf.hover, { buffer = ev.buf })
-  vim.keymap.set('n', '<leader>rn', vim.lsp.buf.rename, { buffer = ev.buf })
-end })
--- fzf is an external executable, not a plugin. A list file avoids command injection.
-vim.keymap.set('n', '<leader>f', function()
-  local out = vim.fn.tempname()
-  vim.cmd('silent !rg --files --hidden -g "!.git" | fzf > ' .. vim.fn.shellescape(out))
-  local files = vim.fn.readfile(out); vim.fn.delete(out)
-  if files[1] then vim.cmd.edit(vim.fn.fnameescape(files[1])) end
-  vim.cmd.redraw()
+nvim --headless -u NONE '+lua assert(vim.fn.has("nvim-0.11.2")==1 and jit~=nil, "LazyVim requires Neovim 0.11.2+ with LuaJIT")' +qa
+
+# nvim-treesitter requires a standalone CLI; use its official release binary.
+download https://api.github.com/repos/tree-sitter/tree-sitter/releases/latest "$work/tree-sitter-release.json"
+case $arch in
+  x86_64) tree_sitter_arch=x64 ;;
+  arm64) tree_sitter_arch=arm64 ;;
+esac
+tree_sitter_asset="tree-sitter-cli-linux-$tree_sitter_arch.zip"
+url=$(jq -er --arg a "$tree_sitter_asset" '.assets[] | select(.name == $a) | .browser_download_url' "$work/tree-sitter-release.json")
+[[ $url == https://github.com/tree-sitter/tree-sitter/releases/download/* ]]
+digest=$(jq -er --arg a "$tree_sitter_asset" '.assets[] | select(.name == $a) | .digest | select(startswith("sha256:"))' "$work/tree-sitter-release.json")
+download "$url" "$work/$tree_sitter_asset"
+printf '%s  %s\n' "${digest#sha256:}" "$work/$tree_sitter_asset" | sha256sum -c -
+unzip -p "$work/$tree_sitter_asset" tree-sitter > "$work/tree-sitter"
+install -m 755 "$work/tree-sitter" /usr/local/bin/tree-sitter
+tree_sitter_version=$(as_user tree-sitter --version | awk '{print $2}')
+[[ $tree_sitter_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+dpkg --compare-versions "$tree_sitter_version" ge 0.26.1
+printf 'tree-sitter %s\n' "$tree_sitter_version"
+jq -er '.tag_name' "$work/tree-sitter-release.json" > /root/ai-dev-installer/tree-sitter-release.txt
+
+config_dir="$home/.config/nvim"
+managed=/root/ai-dev-installer/lazyvim-starter.commit
+ready=/root/ai-dev-installer/lazyvim-bootstrap.completed
+if [[ -f $managed ]] && as_user test -f "$config_dir/init.lua" && as_user test -f "$config_dir/lua/config/lazy.lua"; then
+  printf 'Keeping the existing LazyVim configuration and plugin lockfile.\n'
+else
+  # Move existing editor files into unique sibling backups, as their owner.
+  # Backups are never removed or reused by a later installer run.
+  as_user /bin/bash -c '
+    set -Eeuo pipefail
+    for path in "$HOME/.config/nvim" "$HOME/.local/share/nvim" "$HOME/.local/state/nvim" "$HOME/.cache/nvim"; do
+      if [[ -e $path || -L $path ]]; then
+        backup=$(mktemp -d "$path.ai-dev-backup.XXXXXXXX")
+        mv -- "$path" "$backup/original"
+        printf "Neovim backup: %s/original\n" "$backup"
+      fi
+    done
+  '
+  rm -f -- "$ready" "$managed"
+  as_user git clone --depth 1 https://github.com/LazyVim/starter "$config_dir"
+  starter_commit=$(as_user git -C "$config_dir" rev-parse HEAD)
+  [[ $starter_commit =~ ^[0-9a-f]{40}$ ]]
+  # Only the freshly cloned official starter has its Git metadata removed.
+  as_user rm -rf -- "$config_dir/.git"
+  printf '%s\n' "$starter_commit" > "$managed"
+fi
+
+if [[ ! -f $ready ]]; then
+  as_user install -d -m 700 "$home/.cache/ai-dev-installer"
+  bootstrap=$(as_user mktemp "$home/.cache/ai-dev-installer/lazyvim.XXXXXXXX")
+  user_write "$bootstrap" 600 <<'LAZY_BOOTSTRAP'
+-- Run once after the official starter has loaded; task errors must fail the stage.
+local ok, err = pcall(function()
+  local config = require("lazy.core.config")
+  assert(config.plugins.LazyVim, "LazyVim specification was not loaded")
+  -- Let lazy.nvim retain subprocess failures for inspection in headless mode.
+  config.options.headless.process = false
+  require("lazy").sync({ wait = true, show = false })
+  local failures = {}
+  for name, plugin in pairs(config.plugins) do
+    if plugin.url and not plugin._.installed then
+      table.insert(failures, name .. ": not installed")
+    end
+    for _, task in ipairs(plugin._.tasks or {}) do
+      if task:has_errors() then
+        table.insert(failures, name .. ": " .. task:output(vim.log.levels.ERROR))
+      end
+    end
+  end
+  if #failures > 0 then error(table.concat(failures, "\n")) end
+  if vim.v.errmsg ~= "" then error(vim.v.errmsg) end
+  require("lazyvim.config")
 end)
-vim.keymap.set('n', '<leader>gs', function() vim.cmd('terminal git status --short') end)
-vim.keymap.set('n', '<leader>gd', function() vim.cmd('terminal git diff') end)
--- OSC 52 copy is opt-in per yank; never read a client's clipboard automatically.
-vim.keymap.set('v', '<leader>y', '"+y')
-NVIM
-as_user nvim --headless +qa
+if not ok then
+  vim.api.nvim_err_writeln(tostring(err))
+  vim.cmd("cquit 1")
+else
+  vim.cmd("qa")
+end
+LAZY_BOOTSTRAP
+  as_user timeout --foreground 1200 env AI_DEV_LAZYVIM_BOOTSTRAP="$bootstrap" nvim --headless '+lua dofile(vim.env.AI_DEV_LAZYVIM_BOOTSTRAP)'
+  as_user rm -f -- "$bootstrap"
+  as_user test -s "$config_dir/lazy-lock.json"
+  as_user cat "$config_dir/lazy-lock.json" > /root/ai-dev-installer/lazyvim-lock.json
+  install -m 600 /dev/null "$ready"
+else
+  # Resume does not sync/update plugins or replace user configuration.
+  as_user timeout --foreground 60 nvim --headless '+lua local ok=pcall(require,"lazyvim.config"); if not ok or vim.v.errmsg ~= "" then vim.cmd("cquit 1") end' +qa
+fi
+printf 'LazyVim is installed. Open nvim and run :LazyHealth for interactive checks.\n'
 NEOVIM_STAGE
 }
 
@@ -871,6 +920,8 @@ umask 077
   dpkg-query -W -f='${Package}\t${Version}\n'
   as_user mise ls
   nvim --version
+  tree-sitter --version
+  printf 'LazyVim starter: %s\n' "$(cat /root/ai-dev-installer/lazyvim-starter.commit)"
   as_user t3 --version
   tailscale version
   docker version

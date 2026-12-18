@@ -36,7 +36,7 @@ Proxmox creation/startup and guest system provisioning use `umask 022` so system
 | `/home/dev/bin/` | Project-session helper and fd link |
 | `/home/dev/.local/bin/` | Official user-installed mise/T3 executables |
 | `/home/dev/.local/share/mise/shims/` | Node/pnpm resolution in interactive and service processes |
-| `/home/dev/.config/nvim/init.lua` | Lightweight editor configuration |
+| `/home/dev/.config/nvim/` | Official LazyVim starter, user configuration and plugin lockfile |
 | `/home/dev/.tmux.conf` | Terminal session settings |
 | `/home/dev/.ssh/` | Incoming authorized key; independent outgoing GitHub key |
 | `/home/dev/.t3/` | T3 state and service environment |
@@ -59,3 +59,5 @@ Default DNS acceptance is disabled. The guest gets one marked `/etc/hosts` entry
 Storage, cluster-ID and bridge checks reduce errors but cannot reserve capacity or IDs against other cluster administrators. Proxmox's create operation is the final arbiter. Preview locking serializes the helper; external administrator Serve changes are not transactional. Conflicting/changed routes are rejected conservatively.
 
 Latest stable tools are resolved when installing; the resolved runtime versions and package inventory are recorded. This is reproducible provisioning with a manifest, not a byte-identical locked image. There is no real-host or account integration validation in this development environment.
+
+The Neovim stage records the official LazyVim starter commit, initial plugin lockfile and tree-sitter release in root-owned installer state. The first migration backs up the old editor paths; a successful bootstrap marker prevents subsequent installer runs from syncing or overwriting the user's edited configuration. The initial plugin set is resolved at provisioning time, with the resulting lockfile retained for reproducibility.

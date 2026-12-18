@@ -120,6 +120,14 @@ The preview helper refuses unknown/unmanaged routes and changed handler sets. In
 
 After a planned CT reboot, verify SSH, `tailscaled`, Docker, the T3 user service, T3 HTTPS and two simultaneous previews from your Mac. Start each backend application again unless it has its own restart service. Validate a real GitHub clone/push in your own chosen project after login; the installer intentionally does not create a throwaway repository.
 
+## LazyVim bootstrap or migration
+
+If the Neovim stage fails while downloading plugins, the CT and editor backups remain intact. Correct connectivity/tool errors and resume the owned CT. A managed starter without a successful-bootstrap marker retries the initial plugin setup rather than cloning over the configuration. A completed LazyVim installation is preserved on later resumes.
+
+The initial synchronous plugin step checks lazy.nvim task errors, missing plugin downloads and startup errors, then exits nonzero on failure. It has a 20-minute timeout. These checks use the current lazy.nvim task API; an upstream API change can require updating the installer. They do not prove that asynchronous Mason downloads or parser builds have completed. Open `nvim` and use `:LazyHealth`, `:checkhealth`, `:Lazy` and `:Mason` for interactive diagnosis. Optional language extras can be enabled through `:LazyExtras`.
+
+Confirm `nvim --version` provides Neovim 0.11.2+ with LuaJIT, `tree-sitter --version` is at least 0.26.1, and `cc --version` works. The tree-sitter CLI is downloaded from its official release and checked against the release digest before extraction. Keep your terminal's optional Nerd Font on the client. Locate old editor files in the unique `.ai-dev-backup.XXXXXXXX/original` paths printed during migration; no old config/data is automatically deleted.
+
 ## Updates and backups
 
 Back up the CT and the host ownership state, encrypt credential-containing backups and test recovery. Pause T3/project work for consistent application state when needed. Restores must account for saved Tailscale machine identity; do not run a restored clone simultaneously on the same tailnet without reviewing identity.
