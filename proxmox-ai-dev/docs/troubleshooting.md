@@ -26,6 +26,26 @@ The OS is installed from the latest official `ubuntu-24.04-standard_*_amd64` tem
 
 For a guest DNS/route issue, inspect inside `pct enter`: `ip address`, `ip route`, `resolvectl status`, and `getent hosts github.com`. Correct the selected CT's networking or your existing infrastructure manually; do not change unrelated CTs.
 
+## eth0 unmanaged with permission denied
+
+Installer 1.0.0 applied a restrictive `umask` to Proxmox setup. An affected container can have `/etc` owned by root with mode `0700`, even though `/etc/systemd/network` and `eth0.network` have normal `0755`/`0644` modes. The `systemd-network` user cannot traverse `/etc`; networkd reports `Failed to parse configuration file: Permission denied`, and `eth0` remains down and unmanaged. Package downloads then fail to resolve hostnames.
+
+Inspect the full path from the Proxmox host Shell:
+
+```sh
+pct exec 123 -- namei -l /etc/systemd/network/eth0.network
+```
+
+If it confirms this exact `/etc` mode problem, repair only that directory and restart the guest's network service:
+
+```sh
+pct exec 123 -- chmod 755 /etc && pct exec 123 -- systemctl restart systemd-networkd
+```
+
+Allow DHCP a moment, then check `pct exec 123 -- ip -br address`, `pct exec 123 -- ip route`, and `pct exec 123 -- getent ahostsv4 archive.ubuntu.com`. If the interface has an address and default route but DNS still fails, investigate the configured resolver separately.
+
+Download installer 1.0.1 or later and use `--resume 123` rather than create another CT. It verifies the saved ownership marker, including Proxmox's percent-encoded description format, before any repair. For a saved 1.0.0 instance it repairs `/etc` only when its mode is exactly `0700`; it never recursively changes permissions. New creation runs Proxmox with a system-appropriate umask while retaining private installer state. The early network-readiness stage stops before APT if networking is still unavailable.
+
 ## TUN or Docker failure
 
 On the host inspect `/dev/net/tun`, `pveversion`, `pct help set --verbose` and the owned CT config. The installer prefers `--dev0 /dev/net/tun` when supported, otherwise applies the documented cgroup v2 allow/mount entries while the CT is stopped. If TUN is unavailable, stop that CT manually, fix only its supported TUN configuration, then resume. [Tailscale unprivileged LXC guidance](https://tailscale.com/docs/features/containers/lxc/lxc-unprivileged).
