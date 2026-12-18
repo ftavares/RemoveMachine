@@ -10,7 +10,7 @@
 # no separate ISO installation or guest kernel in an LXC.
 set -Eeuo pipefail
 umask 077
-VERSION=1.0.1
+VERSION=1.0.2
 
 # =============================================================================
 # Installation sequence
@@ -926,7 +926,8 @@ uid=''
 as_user() (
   # User tools, authentication state and credentials remain private by default.
   umask 077
-  runuser -u "$dev" -- env -i HOME="$home" USER="$dev" LOGNAME="$dev" SHELL=/bin/zsh LANG=C.UTF-8 TERM="${TERM:-xterm-256color}" PATH="$user_path" "$@"
+  # runuser preserves the caller's directory; change it before user tools start.
+  runuser -u "$dev" -- env -i -C "$home" HOME="$home" USER="$dev" LOGNAME="$dev" SHELL=/bin/zsh LANG=C.UTF-8 TERM="${TERM:-xterm-256color}" PATH="$user_path" "$@"
 )
 user_write() { as_user sh -c 'umask 077; cat > "$1"; chmod "$2" "$1"' _ "$1" "$2"; }
 user_systemd() { as_user env XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" "$@"; }
@@ -958,7 +959,7 @@ run_stage() {
 }
 
 ct_user() {
-  pct exec "$CTID" --keep-env 0 -- runuser -u "$DEVUSER" -- env -i LANG=C.UTF-8 TERM="${TERM:-xterm-256color}" HOME="/home/$DEVUSER" USER="$DEVUSER" LOGNAME="$DEVUSER" PATH="/home/$DEVUSER/bin:/home/$DEVUSER/.local/bin:/home/$DEVUSER/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin" "$@"
+  pct exec "$CTID" --keep-env 0 -- runuser -u "$DEVUSER" -- env -i -C "/home/$DEVUSER" LANG=C.UTF-8 TERM="${TERM:-xterm-256color}" HOME="/home/$DEVUSER" USER="$DEVUSER" LOGNAME="$DEVUSER" PATH="/home/$DEVUSER/bin:/home/$DEVUSER/.local/bin:/home/$DEVUSER/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin" "$@"
 }
 
 ct_user_tty() {
@@ -968,9 +969,12 @@ ct_user_tty() {
 
 write_interactive() {
   # Only installer-controlled command text is supplied here; usernames are validated.
-  { printf '#!/usr/bin/env bash\nset -Eeuo pipefail\numask 077\n';
-    printf 'exec runuser -u %q -- env -i LANG=C.UTF-8 TERM=xterm-256color HOME=%q USER=%q PATH=%q ' "$DEVUSER" "/home/$DEVUSER" "$DEVUSER" "/home/$DEVUSER/bin:/home/$DEVUSER/.local/bin:/home/$DEVUSER/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin"
-    printf '%q ' "$@"; printf '\n'; } > "$WORK/interactive.sh"
+  {
+    printf '#!/usr/bin/env bash\nset -Eeuo pipefail\numask 077\n'
+    printf 'exec runuser -u %q -- env -i -C %q LANG=C.UTF-8 TERM=xterm-256color HOME=%q USER=%q PATH=%q ' "$DEVUSER" "/home/$DEVUSER" "/home/$DEVUSER" "$DEVUSER" "/home/$DEVUSER/bin:/home/$DEVUSER/.local/bin:/home/$DEVUSER/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin"
+    printf '%q ' "$@"
+    printf '\n'
+  } > "$WORK/interactive.sh"
   pct push "$CTID" "$WORK/interactive.sh" /root/ai-dev-installer/interactive.sh --perms 0700
 }
 

@@ -46,6 +46,8 @@ Proxmox creation/startup and guest system provisioning use `umask 022` so system
 
 Custom usernames replace `dev` throughout generated paths. The PATH includes user bins and mise shims; zsh startup, bash startup, the user manager and the T3 unit receive explicit configuration. Raw `env -i bash -c ...` has no user initialization; supply the documented PATH or use `mise exec` in such deliberately empty environments.
 
+All development-user execution paths, including interactive account login, explicitly change to that user's home with `env -C`. Setting HOME alone does not change the current directory: `runuser -u` otherwise preserves the caller's directory, which may be inaccessible `/root`.
+
 ## Persistence and limitations
 
 T3 uses its official user service and normal pairing/authentication. Lingering starts the manager after reboot. Its PATH lives in a systemd drop-in because `~/.t3/service.env` does not accept PATH. [T3 background service](https://t3.codes/docs/background-service).

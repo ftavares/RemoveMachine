@@ -1,0 +1,9 @@
+# Development-user working directory: 1.0.2
+
+GitHub login completed, then the installer aborted while restricting credential-file permissions: `find` could not enter or restore `/root`. The login and account were usable; the failure occurred in the following cleanup command.
+
+The host helper, guest helper and generated interactive helper all set HOME but previously left the working directory unchanged. `runuser -u` preserves that directory by default. Version 1.0.2 adds `env -i -C HOME_DIR` to all three execution paths, changing directory before any user tool starts. Arguments remain separate argv entries, the environment remains explicit, and the user umask/credential permission settings are retained. [runuser behavior](https://manpages.debian.org/bookworm/util-linux/runuser.1.en.html), [env directory option](https://manpages.debian.org/bookworm/coreutils/env.1.en.html).
+
+A temporary local fixture invoked the actual host helper from an unreadable directory through mocked pct/runuser boundaries. The pristine helper failed when the user command queried its working directory. The corrected host, guest and generated interactive command paths ran in the supplied home, including a path with spaces and literal shell metacharacters in an argument. The host fixture then ran the actual chmod/find cleanup successfully and verified directory mode 0700 and file mode 0600. The interactive fixture replaced only exec at the mock boundary so the mock function could receive the emitted arguments; it is not a real PTY/UID/account integration check.
+
+Bash syntax and ShellCheck 0.12.0 passed for the installer, all twelve generated guest stages and the generated interactive script. No repository test files were added. No actual Proxmox, account or credential changes were performed by the agent. The real-host retry remains the final integration check.
