@@ -10,7 +10,7 @@
 # no separate ISO installation or guest kernel in an LXC.
 set -Eeuo pipefail
 umask 077
-VERSION=1.0.0
+VERSION=1.0.1
 
 # =============================================================================
 # Installation sequence
@@ -48,12 +48,14 @@ main() {
   trap on_error ERR
   start_lxc
   prepare_guest_directory
+  repair_legacy_etc_permissions
 
   INCOMPLETE=0
   DNSNAME=''
   TSIP=''
 
   # Each step below has its own section in this file, in the same order.
+  run_stage network         network_ready_script
   run_stage ubuntu-setup     ubuntu_setup_script
   run_stage ssh             ssh_setup_script
   run_stage git-github      git_github_script
@@ -192,7 +194,7 @@ configure_new_container() {
 
 create_lxc_with_ubuntu() {
   CURRENT_STAGE=create
-  pveam update
+  system_command pveam update
   local template template_path network
   template=$(pveam available --section system | awk '$2 ~ /^ubuntu-24\.04-standard_.*_amd64\.tar\.(zst|gz)$/ {print $2}' | sort -V | tail -n 1)
   [[ -n $template ]] || fail 'No official Ubuntu 24.04 amd64 template found'
@@ -201,14 +203,14 @@ create_lxc_with_ubuntu() {
   local existing_templates
   existing_templates=$(pveam list "$TEMPLATE_STORAGE" | awk '{print $1}')
   if ! grep -qxF "$template_path" <<< "$existing_templates"; then
-    pveam download "$TEMPLATE_STORAGE" "$template"
+    system_command pveam download "$TEMPLATE_STORAGE" "$template"
   fi
   verify_ct_free
   network="name=eth0,bridge=$BRIDGE,ip=$IP"
   [[ -z $GATEWAY ]] || network+=",gw=$GATEWAY"
   record create started
   # This is the actual container creation AND Ubuntu filesystem installation.
-  pct create "$CTID" "$template_path" \
+  system_command pct create "$CTID" "$template_path" \
     --hostname "$HOSTNAME" \
     --unprivileged 1 \
     --features nesting=1,keyctl=1 \
@@ -233,13 +235,13 @@ start_lxc() {
       if grep -q '^dev0:' <<< "$config"; then
         fail 'dev0 already maps another device; configure TUN in a free device slot manually, then resume'
       fi
-      pct set "$CTID" --dev0 /dev/net/tun
+      system_command pct set "$CTID" --dev0 /dev/net/tun
     else
       # Official cgroup2 fallback, only in the freshly owned and stopped CT.
       printf '\nlxc.cgroup2.devices.allow: c 10:200 rwm\nlxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file\n' >> "/etc/pve/lxc/$CTID.conf"
     fi
   fi
-  [[ $(pct status "$CTID") == 'status: running' ]] || pct start "$CTID"
+  [[ $(pct status "$CTID") == 'status: running' ]] || system_command pct start "$CTID"
   pct exec "$CTID" --keep-env 0 -- test -c /dev/net/tun
   record tun completed
 }
@@ -249,12 +251,61 @@ start_lxc() {
 # =============================================================================
 # Runs inside the LXC: base packages, timezone, home directories and shell PATH.
 
+repair_legacy_etc_permissions() {
+  # Only repair the exact known 1.0.0 regression, after ownership verification
+  # and resume confirmation. Never apply recursive permission changes.
+  [[ -n $RESUME && -f $STATE/installer-version.txt ]] || return 0
+  [[ $(cat "$STATE/installer-version.txt") == 1.0.0 ]] || return 0
+
+  CURRENT_STAGE=legacy-permissions
+  local mode
+  mode=$(pct exec "$CTID" --keep-env 0 -- stat -c '%a' /etc)
+  [[ $mode == 700 ]] || return 0
+
+  printf 'Repairing installer 1.0.0 permissions: /etc 0700 -> 0755 in CT %s\n' "$CTID"
+  pct exec "$CTID" --keep-env 0 -- test ! -L /etc
+  pct exec "$CTID" --keep-env 0 -- chmod 755 /etc
+  pct exec "$CTID" --keep-env 0 -- systemctl restart systemd-networkd
+  record legacy-permissions completed
+}
+
+network_ready_script() {
+  cat <<'NETWORK_READY_STAGE'
+# No package installation or DNS changes: wait for the configured network.
+printf 'Waiting up to 90 seconds for eth0, an IPv4 route and Ubuntu DNS...\n'
+deadline=$((SECONDS + 90))
+next_report=$((SECONDS + 15))
+while ((SECONDS < deadline)); do
+  address=$(ip -o -4 address show dev eth0 scope global 2>/dev/null || true)
+  route=$(ip -4 route show default dev eth0 2>/dev/null || true)
+  if [[ $address == *' inet '* && -n $route ]] &&
+     timeout 3 getent ahostsv4 archive.ubuntu.com >/dev/null; then
+    printf 'Container IPv4 networking and DNS are ready.\n'
+    exit 0
+  fi
+  if ((SECONDS >= next_report)); then
+    printf 'Still waiting for eth0 address, default route and DNS...\n'
+    next_report=$((SECONDS + 15))
+  fi
+  sleep 2
+done
+
+printf 'Network is not ready; package installation has not started.\n' >&2
+ip -br address >&2
+ip -4 route >&2
+cat /etc/resolv.conf >&2
+networkctl status eth0 --no-pager >&2 || true
+journalctl -b -u systemd-networkd --no-pager -n 20 >&2 || true
+exit 1
+NETWORK_READY_STAGE
+}
+
 ubuntu_setup_script() {
   cat <<'UBUNTU_SETUP_STAGE'
 # shellcheck disable=SC1091
 . /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 24.04 ]] || { echo 'Ubuntu 24.04 required' >&2; exit 1; }
-apt-get update
+apt-get update --error-on=any
 apt-get install -y --no-install-recommends \
   ca-certificates curl wget gnupg sudo zsh \
   jq ripgrep fd-find fzf tree htop btop ncdu \
@@ -332,7 +383,7 @@ printf '%s  %s\n' 6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a81
 chmod 644 /etc/apt/keyrings/githubcli-archive-keyring.gpg
 arch=$(dpkg --print-architecture)
 printf 'deb [arch=%s signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main\n' "$arch" > /etc/apt/sources.list.d/github-cli.list
-apt-get update
+apt-get update --error-on=any
 apt-get install -y git gh
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -443,7 +494,7 @@ digest=$(jq -er --arg a "$asset" '.assets[] | select(.name == $a) | .digest | se
 download "$url" "$work/$asset"
 printf '%s  %s\n' "${digest#sha256:}" "$work/$asset" | sha256sum -c -
 tag=$(jq -er '.tag_name | select(test("^v[0-9.]+$"))' "$work/release.json")
-mkdir -p "/opt/ai-dev-nvim-$tag"
+install -d -m 755 "/opt/ai-dev-nvim-$tag"
 tar -xzf "$work/$asset" -C "/opt/ai-dev-nvim-$tag" --strip-components=1
 ln -sfn "/opt/ai-dev-nvim-$tag/bin/nvim" /usr/local/bin/nvim
 nvim --headless -u NONE '+lua assert(vim.fn.has("nvim-0.11")==1)' +qa
@@ -544,9 +595,9 @@ download https://download.docker.com/linux/ubuntu/gpg /etc/apt/keyrings/docker.a
 chmod 644 /etc/apt/keyrings/docker.asc
 arch=$(dpkg --print-architecture)
 printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable\n' "$arch" > /etc/apt/sources.list.d/docker.list
-apt-get update
+apt-get update --error-on=any
 apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-mkdir -p /etc/docker
+install -d -m 755 /etc/docker
 if [[ -s /etc/docker/daemon.json ]]; then
   jq '. * {"log-driver":"json-file","ip":"127.0.0.1","default-network-opts":{"bridge":{"com.docker.network.bridge.host_binding_ipv4":"127.0.0.1"}}} | .["log-opts"]={"max-size":"10m","max-file":"3"}' /etc/docker/daemon.json > /etc/docker/daemon.json.ai-dev
   mv /etc/docker/daemon.json.ai-dev /etc/docker/daemon.json
@@ -576,7 +627,7 @@ install -d -m 755 /etc/apt/keyrings
 download https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg /etc/apt/keyrings/tailscale.gpg
 chmod 644 /etc/apt/keyrings/tailscale.gpg
 printf 'deb [signed-by=/etc/apt/keyrings/tailscale.gpg] https://pkgs.tailscale.com/stable/ubuntu noble main\n' > /etc/apt/sources.list.d/tailscale.list
-apt-get update
+apt-get update --error-on=any
 apt-get install -y tailscale
 systemctl enable --now tailscaled
 TAILSCALE_STAGE
@@ -729,7 +780,7 @@ download https://t3.codes/install.sh "$work/t3.sh"
 sha256sum "$work/t3.sh" > /root/ai-dev-installer/t3-installer.sha256
 user_write "$home/.local/t3-install.sh" 600 < "$work/t3.sh"
 as_user sh "$home/.local/t3-install.sh"
-mkdir -p /etc/t3code
+install -d -m 755 /etc/t3code
 printf '%s\n' '{"schemaVersion":1,"organization":"AI development workstation","settings":{"enableAgentBrowserAccess":{"value":false,"locked":true}},"limits":{"connect":false}}' > /etc/t3code/policy.json.ai-dev
 chmod 644 /etc/t3code/policy.json.ai-dev
 as_user t3 policy check /etc/t3code/policy.json.ai-dev
@@ -814,6 +865,7 @@ PY
 
 versions_script() {
   cat <<'VERSIONS_STAGE'
+umask 077
 {
   date -u
   dpkg-query -W -f='${Package}\t${Version}\n'
@@ -844,11 +896,21 @@ finish_installation() {
 # =============================================================================
 # Shared plumbing lives below the installation sections. No install logic is hidden here.
 
+system_command() (
+  # Proxmox template/setup processes must create traversable system directories.
+  # Keep the installer's surrounding state/work files under its private 077 mask.
+  umask 022
+  "$@"
+)
+
 guest_script_header() {
   cat <<'GUEST_COMMON'
 #!/usr/bin/env bash
+# Shared helpers are used only by the stages that need them (or the error trap).
+# shellcheck disable=SC2329
 set -Eeuo pipefail
-umask 077
+# System packages/configuration need normal public directory traversal.
+umask 022
 export DEBIAN_FRONTEND=noninteractive
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 stage=$1
@@ -861,7 +923,11 @@ docker_group=$4
 home=/home/$dev
 user_path="$home/bin:$home/.local/bin:$home/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin"
 uid=''
-as_user() { runuser -u "$dev" -- env -i HOME="$home" USER="$dev" LOGNAME="$dev" SHELL=/bin/zsh LANG=C.UTF-8 TERM="${TERM:-xterm-256color}" PATH="$user_path" "$@"; }
+as_user() (
+  # User tools, authentication state and credentials remain private by default.
+  umask 077
+  runuser -u "$dev" -- env -i HOME="$home" USER="$dev" LOGNAME="$dev" SHELL=/bin/zsh LANG=C.UTF-8 TERM="${TERM:-xterm-256color}" PATH="$user_path" "$@"
+)
 user_write() { as_user sh -c 'umask 077; cat > "$1"; chmod "$2" "$1"' _ "$1" "$2"; }
 user_systemd() { as_user env XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" "$@"; }
 download() { curl --proto '=https' --tlsv1.2 -fSL --retry 3 "$1" -o "$2"; }
@@ -1057,10 +1123,33 @@ PY
   [[ $CTID == "$RESUME" && $MARKER =~ ^ai-dev-installer:[a-f0-9-]+$ && $DOCKER_GROUP =~ ^(yes|no)$ ]] || fail 'Resume marker mismatch'
   local existing
   existing=$(pct config "$CTID")
-  grep -qxF 'unprivileged: 1' <<< "$existing" || fail 'Refusing to resume a privileged CT'
-  grep -qxF "description: $MARKER" <<< "$existing" || fail 'Container ownership marker mismatch'
-  grep -qxF "hostname: $HOSTNAME" <<< "$existing" || fail 'Container hostname changed; inspect state manually'
+  validate_owned_container "$existing" "$MARKER" "$HOSTNAME" || fail 'Container ownership, privilege or hostname mismatch; inspect state manually'
   validate_key "$STATE/incoming.pub"
+}
+
+validate_owned_container() {
+  # pct config percent-encodes description text, including its trailing newline.
+  # Decode that value once, then require the exact marker and original hostname.
+  printf '%s' "$1" | python3 -I -c '
+import sys
+from urllib.parse import unquote
+
+properties = {}
+for line in sys.stdin:
+    key, separator, value = line.rstrip("\n").partition(": ")
+    if separator:
+        if key in properties:
+            raise SystemExit("Duplicate container configuration field")
+        properties[key] = value
+
+description = unquote(properties.get("description", "")).rstrip("\n")
+if properties.get("unprivileged") != "1":
+    raise SystemExit("Refusing to resume a privileged CT")
+if description != sys.argv[1]:
+    raise SystemExit("Container ownership marker mismatch")
+if properties.get("hostname") != sys.argv[2]:
+    raise SystemExit("Container hostname changed")
+' "$2" "$3"
 }
 
 record() { printf '%s\t%s\n' "$1" "$2" >> "$STATE/stages.tsv"; }

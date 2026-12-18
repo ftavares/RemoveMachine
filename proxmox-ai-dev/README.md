@@ -8,7 +8,7 @@ Read `main()` at the top of `install-ai-dev-lxc.sh`. The numbered sections below
 
 1. Configuration and confirmation.
 2. LXC creation and Ubuntu installation from a template.
-3. Ubuntu setup and development user.
+3. Network readiness, Ubuntu setup and development user.
 4. Incoming SSH access.
 5. Git and GitHub integration.
 6. mise, Node.js LTS and pnpm.
@@ -88,6 +88,8 @@ bash /root/install-ai-dev-lxc.sh --resume 123
 ```
 
 Resume checks that the CT belongs to this installer and retains it if another stage fails. It repeats provisioning and refreshes managed configuration; see the recovery notes below before resuming an existing workstation.
+
+Installer 1.0.1 repairs the known `/etc` permission problem when resuming an installer-owned 1.0.0 container whose `/etc` is `0700`. It changes that directory to `0755` and restarts the guest network service. Before installing packages, it waits for the guest IPv4 address, default route and Ubuntu hostname resolution. See [network-permission recovery](docs/troubleshooting.md#eth0-unmanaged-with-permission-denied) for manual repair instructions.
 
 `--dry-run` works offline without root and makes no changes. It previews supplied/default settings; it cannot establish host capacity or select an available CT ID offline. Use `--help` for flags, for example:
 

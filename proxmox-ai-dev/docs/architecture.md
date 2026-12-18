@@ -23,6 +23,8 @@ The architectural reference is Mattias Geniar's persistent remote workstation: c
 
 The Ubuntu root filesystem is installed when Proxmox creates the container from its template. The next section installs base packages, creates the user, sets timezone and configures PATH. SSH, Git/GitHub, runtimes, Neovim, tmux, Docker, Tailscale, previews and T3 each have independent stages. The host does not install packages or modify its package repositories/networking.
 
+Proxmox creation/startup and guest system provisioning use `umask 022` so system directories remain traversable by service users. Host installer state and user-tool execution retain `umask 077`. An early network stage waits for the guest's IPv4 address, default route and Ubuntu DNS resolution before APT runs; index updates fail on transient errors as well as permanent errors.
+
 ## Files and ownership
 
 | Location | Purpose |
