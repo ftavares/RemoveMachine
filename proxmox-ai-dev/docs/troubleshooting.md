@@ -74,6 +74,8 @@ ssh -T git@github.com
 
 Complete the device login on your Mac. The SSH test must identify the expected GitHub account; its success exits 1. A network/auth error with status 1 is still a failure. A passphrased key may work interactively while batch verification fails; load your user's ssh-agent and configure its socket for services. See the security document.
 
+If login succeeds but the installer stops with `find: Failed to change directory: /root: Permission denied`, authentication succeeded and the follow-up permission cleanup failed. Versions before 1.0.2 left development-user commands in the root user's working directory. Download installer 1.0.2 or later and resume the owned CT. Its user-command helpers use `env -C` to enter the development user's home before executing tools; no permission change to `/root` is needed. The existing GitHub login and SSH key remain in place.
+
 If GitHub's official repository keyring or SSH host fingerprint changes, verify the new value against the official sources before updating the script. Do not disable key checking or replace a pinned digest merely to bypass an error. The installer does not test repository creation or pushes.
 
 ## Tailscale HTTPS or pairing
