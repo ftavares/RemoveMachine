@@ -1,6 +1,6 @@
 # Proxmox AI development workstation
 
-Create an unprivileged Ubuntu 24.04 LXC with SSH, Git/GitHub, Node.js, Neovim, tmux, Docker, Tailscale previews and T3 Code.
+Create an unprivileged Ubuntu 24.04 LXC with SSH, Git/GitHub, Node.js, Neovim with LazyVim, tmux, Docker, Tailscale previews and T3 Code.
 
 ## Run directly from GitHub on Proxmox
 

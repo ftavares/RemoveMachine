@@ -12,7 +12,7 @@ Read `main()` at the top of `install-ai-dev-lxc.sh`. The numbered sections below
 4. Incoming SSH access.
 5. Git and GitHub integration.
 6. mise, Node.js LTS and pnpm.
-7. Neovim.
+7. Neovim with LazyVim.
 8. tmux and project sessions.
 9. Docker and Compose.
 10. Tailscale installation and login.
@@ -168,6 +168,12 @@ preview stop 3100
 
 Visit the printed `https://…:3100/` in your local browser. Stopping a preview removes its route, leaving the app process running. See [usage](docs/usage.md) for worktrees, Vite, SvelteKit and persistence.
 
+## LazyVim
+
+The Neovim stage installs the official [LazyVim starter](https://www.lazyvim.org/installation), a compatible stable Neovim with LuaJIT, and the official tree-sitter CLI. Close running Neovim sessions before the first migration. Existing Neovim configuration, data, state and cache are moved into unique sibling `*.ai-dev-backup.XXXXXXXX/original` locations on the first switch. The installer prints the actual paths and leaves those backups in place.
+
+Initial plugin installation runs as the development user. Subsequent resumes keep your edited configuration and `lazy-lock.json`, and skip the installer plugin sync. Open `nvim` and run `:LazyHealth` after installation; some language tools/parsers initialize independently. A Nerd Font is optional and should be configured in the terminal on your Mac. No LazyVim AI extras are enabled by the installer. See [editor usage](docs/usage.md#neovim-with-lazyvim) for configuration and updates.
+
 ## Docker Compose preview
 
 In the same project, create `compose.yaml`:
@@ -203,4 +209,4 @@ Use Proxmox backup jobs to back up the complete CT. Keep the host's `/var/lib/ai
 
 T3, Docker and tailscaled start at boot; Serve routes persist. App processes need separate restart configuration. tmux survives SSH loss, **not** a reboot. Update Ubuntu/APT tools administratively; update T3 as dev with `t3 update`, and runtimes with `mise use --global --pin node@lts pnpm@latest`. Recheck service PATH and pairings after updates. Versions are recorded inside `/root/ai-dev-installer/versions.txt`; see [troubleshooting](docs/troubleshooting.md).
 
-Read [architecture](docs/architecture.md), [usage](docs/usage.md), [security](docs/security.md), and [verified official sources](docs/reviews/official-sources.md). Test files are omitted as requested; validation is limited to shell syntax/static analysis and manual review, without infrastructure execution.
+Read [architecture](docs/architecture.md), [usage](docs/usage.md), [security](docs/security.md), and [verified official sources](docs/reviews/official-sources.md). Test files are omitted as requested; validation includes shell syntax/static analysis and temporary local fixtures, without agent execution against infrastructure.
