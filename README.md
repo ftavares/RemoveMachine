@@ -25,3 +25,5 @@ bash /root/install-ai-dev-lxc.sh --resume 123
 ```
 
 See the [full installation guide](proxmox-ai-dev/README.md) for prerequisites, defaults, access commands, examples and recovery limitations. This installer has not been run against real Proxmox infrastructure during development.
+
+To run T3 manually in tmux and access it through the LXC's Tailscale IP, follow [T3 in tmux with its Tailscale IP](proxmox-ai-dev/docs/usage.md#t3-in-tmux-with-its-tailscale-ip). This uses an IP-based pairing URL without MagicDNS.

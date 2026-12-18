@@ -21,6 +21,64 @@ Open the fresh pairing URL in your Mac or phone browser while connected to Tails
 
 Keep pairing URLs out of chat logs, screenshots and command transcripts. If the link expires, run `t3 pair --tailscale` again. The installer publishes the matching HTTPS mapping before pairing so ordinary dev access can reuse it without a broad Tailscale operator grant. [T3 remote access](https://t3.codes/docs/remote-access).
 
+## T3 in tmux with its Tailscale IP
+
+Use this manual mode when you want T3 in tmux and an IP-based URL. Run the commands **inside the LXC as the development user** (`dev` in these examples). Your Mac or phone must be connected to the same tailnet and allowed to reach the LXC on TCP port 3773.
+
+First confirm the **LXC's** Tailscale IPv4 address:
+
+```sh
+tailscale ip -4
+```
+
+Use that `100.x.y.z` address for remote tailnet access. The LXC's `192.168.x.x` LAN address requires access to that LAN. T3 must listen on the address you use: binding only to the LAN address does not accept connections to its Tailscale address.
+
+Stop and disable the automatic user service. The environment exports also support a development-user shell entered through `su`, where the user-bus environment may be missing:
+
+```sh
+export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+systemctl --user disable --now t3code.service
+```
+
+If T3 is already running in a `t3` tmux session, attach with `tmux attach -t t3` and press **Ctrl-c** to stop it. A session started with T3 as its only command closes when T3 exits. Then create the new session:
+
+```sh
+tmux new-session -s t3 'T3_TAILNET_IP=$(tailscale ip -4) && test -n "$T3_TAILNET_IP" && exec t3 serve --host "$T3_TAILNET_IP" --port 3773'
+```
+
+This discovers the LXC's current Tailscale IP and binds T3 to that interface. It does not require a DNS hostname. Once T3 is running, press **Ctrl-b**, release it, then press **d** to detach; T3 continues running.
+
+Back at the development user's LXC shell, generate a fresh direct pairing link:
+
+```sh
+t3 pair
+```
+
+Open the generated IP-based pairing URL in your Mac or phone's browser. Keep its token private. For this mode use `t3 pair` without the Tailscale HTTPS option. The normal address is `http://100.x.y.z:3773/`, with your actual LXC Tailscale IP. The existing HTTPS Serve route to `127.0.0.1:3773` is a separate access mode and will not reach a backend listening only on its Tailscale IP. [T3 binding options](https://t3.codes/docs/cli), [direct private-network pairing](https://t3.codes/docs/remote-access).
+
+To return to the session:
+
+```sh
+tmux attach -t t3
+```
+
+Press **Ctrl-c** inside the attached session to stop T3. tmux survives SSH disconnections but does not restart after an LXC reboot. The installer normally configures the systemd service; stop manual T3 before rerunning provisioning, then reapply these steps if you want manual tmux operation again.
+
+If the URL is unreachable, run this **inside the LXC**:
+
+```sh
+ss -ltnp 'sport = :3773'
+```
+
+Its local listening address should be the LXC's Tailscale IP. Then run this in a **local Mac Terminal window**, replacing `100.x.y.z` with that IP:
+
+```sh
+curl --noproxy '*' --connect-timeout 5 --max-time 10 -sS -o /dev/null -w 'HTTP %{http_code}\n' http://100.x.y.z:3773/
+```
+
+An HTTP response confirms reachability from the Mac. A successful curl inside the LXC confirms only local reachability. If the listener is correct but the Mac cannot connect, check both devices' Tailscale connectivity and the tailnet access rules for TCP 3773.
+
 ## Preview commands
 
 ```sh

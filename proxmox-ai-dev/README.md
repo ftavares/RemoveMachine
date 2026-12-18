@@ -134,6 +134,8 @@ t3 pair --tailscale
 
 Open the one-time pairing URL in your **local** browser. T3 is served at `https://ai-dev.YOUR-TAILNET.ts.net/`. No coding provider is installed: install and authenticate a provider later before starting an agent. The managed T3 policy disables agent browser access and T3 Connect; avoid built-in remote browser tabs, which may download browser software on demand.
 
+For the requested manual setup—T3 running inside tmux and reached by its Tailscale IP—use [the direct-IP instructions](docs/usage.md#t3-in-tmux-with-its-tailscale-ip). They cover stopping the user service, resolving the user-bus environment, starting tmux, pairing and checking reachability.
+
 If GitHub login was skipped, finish as dev:
 
 ```sh
